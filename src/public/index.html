@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>tf-graph – Terraform Visualizer</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+<div id="app">
+
+  <!-- ── Toolbar ────────────────────────────────────────────────── -->
+  <header id="toolbar">
+    <h1>🔷 tf-graph</h1>
+
+    <div class="toolbar-sep"></div>
+
+    <!-- View toggles -->
+    <div class="view-group">
+      <button class="btn active" data-view="state">State</button>
+      <button class="btn"        data-view="plan">Plan</button>
+      <button class="btn"        data-view="overlay">Overlay</button>
+    </div>
+
+    <div class="toolbar-sep"></div>
+
+    <!-- Terraform actions -->
+    <button class="btn btn-plan"    data-action="plan"   onclick="actionInit(); actionPlan();"
+            title="Run terraform init then plan">⚡ Plan</button>
+    <button class="btn btn-apply"   data-action="apply"  onclick="actionApply();"
+            title="Apply the current plan">✔ Apply</button>
+    <button class="btn btn-refresh" data-action="refresh" onclick="actionRefreshState();"
+            title="Refresh state view">⟳ Refresh</button>
+
+    <div class="toolbar-sep"></div>
+
+    <!-- Graph type toggle -->
+    <select id="graph-type-select" class="btn" style="padding:5px 8px;"
+            onchange="loadDotGraph(this.value)">
+      <option value="">– DOT graph –</option>
+      <option value="plan">DOT: plan</option>
+      <option value="apply">DOT: apply</option>
+      <option value="destroy">DOT: destroy</option>
+    </select>
+
+    <!-- Status -->
+    <span id="status-badge">Ready</span>
+  </header>
+
+  <!-- ── Canvas ─────────────────────────────────────────────────── -->
+  <main id="canvas">
+    <!-- SVG injected by D3 -->
+
+    <!-- Empty state overlay -->
+    <div id="empty-state">
+      <div class="spinner" id="loading-spinner" style="display:none;"></div>
+      <p>No graph data loaded.</p>
+      <p style="font-size:12px;color:var(--text-muted);">
+        Click <strong>Plan</strong> to run <code>terraform plan</code>, or mount a
+        directory containing <code>*.tf</code> files.
+      </p>
+    </div>
+
+    <!-- Tooltip -->
+    <div id="tooltip"></div>
+  </main>
+
+  <!-- ── Sidebar ────────────────────────────────────────────────── -->
+  <aside id="sidebar">
+    <h2>Node Inspector</h2>
+
+    <!-- Placeholder -->
+    <p id="node-placeholder" class="placeholder">
+      Click a node to inspect its details and available actions.
+    </p>
+
+    <!-- Node details (hidden until a node is selected) -->
+    <div id="node-details">
+      <div class="detail-header">
+        <span id="node-action-pill" class="action-pill state">state</span>
+      </div>
+      <div id="node-id"   style="font-family:monospace;font-size:12px;word-break:break-all;color:var(--text-secondary);"></div>
+      <div id="node-type" style="font-size:12px;color:var(--text-muted);margin-top:2px;"></div>
+
+      <div class="detail-attrs">
+        <pre id="node-attrs"></pre>
+      </div>
+
+      <div id="node-actions"></div>
+    </div>
+
+    <!-- Legend -->
+    <div id="legend">
+      <h2 style="margin-bottom:8px;">Legend</h2>
+      <div class="legend-item"><div class="legend-dot" style="background:#58a6ff;"></div> State (existing)</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#3fb950;"></div> Create</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#d29922;"></div> Update</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#f85149;"></div> Delete / Destroy</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#a371f7;"></div> Replace</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#8b949e;"></div> No-op</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#f0883e;"></div> Provider</div>
+      <div class="legend-item"><div class="legend-dot" style="background:#bc8cff;"></div> Module</div>
+    </div>
+  </aside>
+
+  <!-- ── Terminal panel ─────────────────────────────────────────── -->
+  <footer id="terminal-panel">
+    <div id="terminal-header">
+      <span>⬛ Terminal</span>
+      <span style="color:var(--text-muted);font-size:11px;" id="ws-status">●</span>
+      <button class="btn" onclick="clearTerminal()" style="margin-left:auto;">Clear</button>
+    </div>
+    <div id="terminal-output"></div>
+  </footer>
+
+</div>
+
+<!-- D3.js v7 from CDN -->
+<script src="https://cdn.jsdelivr.net/npm/d3@7/dist/d3.min.js"></script>
+<!-- Application JS -->
+<script src="/js/app.js"></script>
+
+<script>
+  // Extra helpers wired from HTML
+  function loadDotGraph(type) {
+    if (!type) return;
+    fetch(`/api/graph?type=${encodeURIComponent(type)}`)
+      .then(r => r.json())
+      .then(g => {
+        planGraph = g;
+        if (currentView === 'plan' || currentView === 'overlay') renderGraph();
+        logLine('info', `[tf-graph] Loaded DOT graph (${type}): ${g.nodes.length} nodes, ${g.links.length} links`);
+      })
+      .catch(e => logLine('error', `[tf-graph] DOT graph error: ${e.message}`));
+  }
+</script>
+</body>
+</html>

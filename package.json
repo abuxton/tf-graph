@@ -1,0 +1,21 @@
+{
+  "name": "tf-graph",
+  "version": "1.0.0",
+  "description": "Terraform graph visualizer – Go + Node.js + D3.js",
+  "main": "src/server/index.js",
+  "scripts": {
+    "start": "node src/server/index.js",
+    "dev": "nodemon src/server/index.js"
+  },
+  "dependencies": {
+    "express": "^4.18.2",
+    "ws": "^8.16.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.0"
+  },
+  "engines": {
+    "node": ">=18"
+  },
+  "license": "Unlicense"
+}

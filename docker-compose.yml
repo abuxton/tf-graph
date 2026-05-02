@@ -1,0 +1,32 @@
+version: "3.9"
+
+services:
+  tf-graph:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        TERRAFORM_VERSION: "1.7.5"
+    image: tf-graph:latest
+    container_name: tf-graph
+    ports:
+      # HOST_PORT (configurable) → container port
+      - "${PORT:-3000}:${PORT:-3000}"
+    environment:
+      PORT: "${PORT:-3000}"
+      TF_DATA_DIR: /terraform
+      TFPARSER_BIN: /usr/local/bin/tfparser
+      NODE_ENV: production
+      # Optional: pass AWS / cloud credentials through to terraform
+      # AWS_ACCESS_KEY_ID: "${AWS_ACCESS_KEY_ID}"
+      # AWS_SECRET_ACCESS_KEY: "${AWS_SECRET_ACCESS_KEY}"
+      # AWS_DEFAULT_REGION: "${AWS_DEFAULT_REGION:-us-east-1}"
+    volumes:
+      # Mount the current directory as the terraform workspace
+      - .:/terraform
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:${PORT:-3000}/api/info"]
+      interval: 30s
+      timeout: 5s
+      retries: 3

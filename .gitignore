@@ -1,0 +1,10 @@
+node_modules/
+dist/
+*.tfstate
+*.tfstate.backup
+*.tfplan
+.terraform/
+.terraform.lock.hcl
+*.log
+# Compiled Go binary (not the source directory cmd/tfparser/)
+/tfparser
