@@ -1,0 +1,117 @@
+version: '3'
+
+  # --- Go CLI tasks ---
+tasks:
+  build:parser:
+    desc: Build Go tfparser binary
+    dir: cmd/tfparser
+    cmds:
+      - go build -o ../../bin/tfparser
+    sources:
+      - main.go
+    generates:
+      - ../../bin/tfparser
+
+  test:parser:
+    desc: Run Go tests for tfparser
+    dir: cmd/tfparser
+    cmds:
+      - go test -v ./...
+    sources:
+      - main.go
+      - main_test.go
+
+  # --- Node.js server tasks ---
+  install:node:
+    desc: Install Node.js dependencies
+    cmds:
+      - npm install
+    sources:
+      - package.json
+      - package-lock.json
+    generates:
+      - node_modules/**
+
+  lint:js:
+    desc: Lint JavaScript files (if eslint configured)
+    cmds:
+      - npx eslint src/server src/public/js || echo 'No ESLint config found.'
+    sources:
+      - src/server/**/*.js
+      - src/public/js/**/*.js
+
+  start:dev:
+    desc: Start Node.js/Express server (dev)
+    deps: [install:node]
+    cmds:
+      - node src/server/index.js
+
+  # --- Integration test: run project using example folder ---
+  test:example:
+    desc: Run tfparser and Node.js server using example/main.tf
+    deps: [build:parser, install:node]
+    env:
+      TF_DATA_DIR: example
+    cmds:
+      - |
+        ./bin/tfparser < example/graph.dot > example/graph.json || echo 'graph.dot missing, run terraform graph > example/graph.dot first.'
+      - node src/server/index.js &
+      - sleep 2
+      - echo 'Server started. Open http://localhost:3000 to view.'
+    preconditions:
+      - test -f example/main.tf
+
+  # --- Run with custom TF_DATA_DIR ---
+  run:tfdata:
+    desc: "Run Node.js server with custom TF_DATA_DIR (usage: task run:tfdata -- TF_DATA_DIR=yourdir)"
+    deps: [install:node]
+    cmds:
+      - node src/server/index.js
+    env:
+      TF_DATA_DIR: "{{.TF_DATA_DIR | default \"/terraform\"}}"
+
+  # --- Docker tasks ---
+  build:docker:
+    desc: Build Docker image
+    cmds:
+      - docker build -t tf-graph:latest .
+
+  up:docker:
+    desc: Start project with docker-compose
+    cmds:
+      - docker-compose up --build
+
+  down:docker:
+    desc: Stop docker-compose
+    cmds:
+      - docker-compose down
+
+  # --- Utility tasks ---
+  clean:
+    desc: Remove build artifacts and node_modules
+    cmds:
+      - rm -rf bin/
+      - rm -rf node_modules/
+
+  fmt:go:
+    desc: Run go fmt on Go code
+    dir: cmd/tfparser
+    cmds:
+      - go fmt ./...
+
+  fmt:js:
+    desc: Run prettier on JS/CSS/HTML (if configured)
+    cmds:
+      - npx prettier --write "src/**/*.js" "src/**/*.css" "src/**/*.html" || echo 'No Prettier config found.'
+
+  # --- Meta ---
+  all:
+    desc: Build everything (Go, Node, Docker)
+    deps: [build:parser, install:node, build:docker]
+    cmds:
+      - echo 'All components built.'
+
+  default:
+    desc: Default task list tasks
+    cmds:
+      - task --list
