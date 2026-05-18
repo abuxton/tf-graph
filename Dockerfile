@@ -13,11 +13,16 @@ RUN go build -ldflags="-s -w" -o tfparser ./cmd/tfparser/main.go
 # ============================================================
 FROM node:20-alpine
 
-# Install terraform
+# Install Terraform CLI required by the runtime server process
 ARG TERRAFORM_VERSION=1.7.5
-RUN apk add --no-cache curl unzip && \
-    ARCH=$(uname -m | sed 's/x86_64/amd64/;s/aarch64/arm64/') && \
-    curl -fsSL "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_${ARCH}.zip" \
+ARG TARGETARCH
+RUN apk add --no-cache curl unzip ca-certificates && \
+    case "${TARGETARCH:-$(uname -m)}" in \
+      amd64|x86_64) TF_ARCH="amd64" ;; \
+      arm64|aarch64) TF_ARCH="arm64" ;; \
+      *) echo "Unsupported architecture: ${TARGETARCH:-$(uname -m)}" >&2; exit 1 ;; \
+    esac && \
+    curl -fsSL "https://releases.hashicorp.com/terraform/${TERRAFORM_VERSION}/terraform_${TERRAFORM_VERSION}_linux_${TF_ARCH}.zip" \
       -o /tmp/tf.zip && \
     unzip /tmp/tf.zip -d /usr/local/bin/ && \
     rm /tmp/tf.zip && \

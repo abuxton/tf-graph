@@ -1,8 +1,16 @@
 version: '3'
 
-  # --- Go CLI tasks ---
+dotenv:
+  - .env
+
+vars:
+  PORT: '{{.PORT | default .ENV.PORT | default "3000"}}'
+  TF_DATA_DIR: '{{.TF_DATA_DIR | default .ENV.TF_DATA_DIR | default "/terraform"}}'
+
 tasks:
-  build:parser:
+  # --- Go CLI tasks ---
+  go:build-parser:
+    aliases: [build:parser]
     desc: Build Go tfparser binary
     dir: cmd/tfparser
     cmds:
@@ -12,79 +20,120 @@ tasks:
     generates:
       - ../../bin/tfparser
 
-  test:parser:
+  go:test:
+    aliases: [test:parser]
     desc: Run Go tests for tfparser
     dir: cmd/tfparser
     cmds:
       - go test -v ./...
-    sources:
-      - main.go
-      - main_test.go
+
+  go:format:
+    aliases: [fmt:go]
+    desc: Run go fmt on Go code
+    dir: cmd/tfparser
+    cmds:
+      - go fmt ./...
 
   # --- Node.js server tasks ---
-  install:node:
+  node:install:
+    aliases: [install:node]
     desc: Install Node.js dependencies
     cmds:
       - npm install
-    sources:
-      - package.json
-      - package-lock.json
-    generates:
-      - node_modules/**
 
-  lint:js:
-    desc: Lint JavaScript files (if eslint configured)
-    cmds:
-      - npx eslint src/server src/public/js || echo 'No ESLint config found.'
-    sources:
-      - src/server/**/*.js
-      - src/public/js/**/*.js
-
-  start:dev:
-    desc: Start Node.js/Express server (dev)
-    deps: [install:node]
+  app:run:
+    aliases: [start:dev]
+    desc: Start server locally (uses TF_DATA_DIR and PORT vars)
+    deps: [node:install, go:build-parser]
+    env:
+      TF_DATA_DIR: '{{.TF_DATA_DIR}}'
+      PORT: '{{.PORT}}'
+      TFPARSER_BIN: ./bin/tfparser
     cmds:
       - node src/server/index.js
 
-  # --- Integration test: run project using example folder ---
-  test:example:
-    desc: Run tfparser and Node.js server using example/main.tf
-    deps: [build:parser, install:node]
-    env:
-      TF_DATA_DIR: example
+  app:run-with-dir:
+    aliases: [run:tfdata]
+    desc: Run server with custom TF_DATA_DIR (task app:run-with-dir TF_DATA_DIR=example PORT=3001)
+    deps: [app:run]
+
+  node:lint:
+    aliases: [lint:js]
+    desc: Lint JavaScript files (no-op if ESLint is not configured)
+    cmds:
+      - npx eslint src/server src/public/js || echo 'No ESLint config found; skipping.'
+
+  node:format:
+    aliases: [fmt:js]
+    desc: Format JS/CSS/HTML (no-op if Prettier is not configured)
+    cmds:
+      - npx prettier --write "src/**/*.js" "src/**/*.css" "src/**/*.html" || echo 'No Prettier config found; skipping.'
+
+  # --- Environment checks ---
+  terraform:check:
+    aliases: [check:terraform]
+    desc: Verify terraform CLI is installed and on PATH
+    cmds:
+      - command -v terraform >/dev/null
+      - terraform version
+
+  # --- Integration test: example workspace ---
+  test:example-smoke:
+    aliases: [test:example]
+    desc: Smoke test with the example folder (starts server, checks API, then exits)
+    deps: [go:build-parser, node:install, terraform:check]
+    preconditions:
+      - sh: test -f example/main.tf
+        msg: example/main.tf is required for test:example
     cmds:
       - |
-        ./bin/tfparser < example/graph.dot > example/graph.json || echo 'graph.dot missing, run terraform graph > example/graph.dot first.'
-      - node src/server/index.js &
-      - sleep 2
-      - echo 'Server started. Open http://localhost:3000 to view.'
-    preconditions:
-      - test -f example/main.tf
+        set -eu
+        TEST_PORT=3310
+        TF_DATA_DIR=example PORT="${TEST_PORT}" TFPARSER_BIN=./bin/tfparser node src/server/index.js > /tmp/tf-graph-test.log 2>&1 &
+        SERVER_PID=$!
+        trap 'kill "${SERVER_PID}" 2>/dev/null || true' EXIT
+        sleep 2
+        curl -fsS "http://127.0.0.1:${TEST_PORT}/api/info" >/dev/null
+        curl -fsS "http://127.0.0.1:${TEST_PORT}/api/state" >/dev/null || true
+        kill "${SERVER_PID}" 2>/dev/null || true
+        wait "${SERVER_PID}" 2>/dev/null || true
+        echo "test:example passed"
 
-  # --- Run with custom TF_DATA_DIR ---
-  run:tfdata:
-    desc: "Run Node.js server with custom TF_DATA_DIR (usage: task run:tfdata -- TF_DATA_DIR=yourdir)"
-    deps: [install:node]
-    cmds:
-      - node src/server/index.js
-    env:
-      TF_DATA_DIR: "{{.TF_DATA_DIR | default \"/terraform\"}}"
+  test:ci:
+    aliases: [test:all]
+    desc: Run parser tests plus example smoke test
+    deps: [go:test, test:example-smoke]
 
-  # --- Docker tasks ---
-  build:docker:
+  # --- Docker / deployment-style tasks ---
+  docker:build:
+    aliases: [build:docker]
     desc: Build Docker image
     cmds:
       - docker build -t tf-graph:latest .
 
-  up:docker:
-    desc: Start project with docker-compose
+  docker:up:
+    aliases: [up:docker]
+    desc: Start stack in foreground with docker compose
     cmds:
-      - docker-compose up --build
+      - docker compose up --build
 
-  down:docker:
-    desc: Stop docker-compose
+  docker:deploy:
+    aliases: [deploy:docker]
+    desc: Build and start stack in detached mode
     cmds:
-      - docker-compose down
+      - docker compose up -d --build
+
+  docker:down:
+    aliases: [down:docker]
+    desc: Stop docker compose stack
+    cmds:
+      - docker compose down
+
+  docker:logs:
+    aliases: [logs:docker]
+    desc: Follow docker compose logs
+    cmds:
+      - docker compose logs -f tf-graph
 
   # --- Utility tasks ---
   clean:
@@ -93,25 +142,12 @@ tasks:
       - rm -rf bin/
       - rm -rf node_modules/
 
-  fmt:go:
-    desc: Run go fmt on Go code
-    dir: cmd/tfparser
-    cmds:
-      - go fmt ./...
-
-  fmt:js:
-    desc: Run prettier on JS/CSS/HTML (if configured)
-    cmds:
-      - npx prettier --write "src/**/*.js" "src/**/*.css" "src/**/*.html" || echo 'No Prettier config found.'
-
-  # --- Meta ---
-  all:
-    desc: Build everything (Go, Node, Docker)
-    deps: [build:parser, install:node, build:docker]
-    cmds:
-      - echo 'All components built.'
+  build:all:
+    aliases: [all]
+    desc: Build parser, install node deps, and build docker image
+    deps: [go:build-parser, node:install, docker:build]
 
   default:
-    desc: Default task list tasks
+    desc: List available tasks
     cmds:
       - task --list
